@@ -19,11 +19,11 @@ public class MainActivity extends Activity {
 
         TextView texto = new TextView(this);
         texto.setTextSize(18);
-        texto.setText("Mapeador 0.1\n\n"
+        texto.setText("Mapeador 0.2 - Free Fire\n\n"
                 + "1. Toque no botão abaixo e ative o Mapeador.\n"
-                + "2. Arraste o botão ESPAÇO para onde quer tocar.\n"
+                + "2. Abra o Free Fire e ajuste os botões, se precisar.\n"
                 + "3. Toque em MOVER para mudar para JOGAR.\n"
-                + "4. Aperte a barra de espaço no teclado.\n");
+                + "4. Para ajustar de novo, toque em JOGAR.\n");
 
         Button botao = new Button(this);
         botao.setText("Abrir acessibilidade");
