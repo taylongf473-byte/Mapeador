@@ -2,6 +2,10 @@ package com.taylon.mapeador;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.widget.Toast;
+
+import rikka.shizuku.Shizuku;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.widget.Button;
@@ -19,7 +23,8 @@ public class MainActivity extends Activity {
 
         TextView texto = new TextView(this);
         texto.setTextSize(18);
-        texto.setText("Mapeador 0.2 - Free Fire\n\n"
+        texto.setText("Mapeador 0.3 - Free Fire\n\n"
+                + "Antes: inicie o Shizuku e toque em Permitir Shizuku.\n\n"
                 + "1. Toque no botão abaixo e ative o Mapeador.\n"
                 + "2. Abra o Free Fire e ajuste os botões, se precisar.\n"
                 + "3. Toque em MOVER para mudar para JOGAR.\n"
@@ -30,8 +35,25 @@ public class MainActivity extends Activity {
         botao.setOnClickListener(v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
+        Button shizuku = new Button(this);
+        shizuku.setText("Permitir Shizuku");
+        shizuku.setOnClickListener(v -> {
+            if (!Shizuku.pingBinder()) {
+                avisar("O Shizuku não está em execução.");
+            } else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(1);
+            } else {
+                avisar("Shizuku já está permitido.");
+            }
+        });
+
         tela.addView(texto);
+        tela.addView(shizuku);
         tela.addView(botao);
         setContentView(tela);
+    }
+
+    private void avisar(String mensagem) {
+        Toast.makeText(this, mensagem, Toast.LENGTH_LONG).show();
     }
 }

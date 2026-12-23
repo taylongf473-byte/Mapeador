@@ -1,10 +1,18 @@
 package com.taylon.mapeador;
 
 import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.GestureDescription;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.os.IBinder;
+import android.os.RemoteException;
+import android.widget.Toast;
+
+import java.util.HashSet;
+
+import rikka.shizuku.Shizuku;
 import android.content.SharedPreferences;
 import android.graphics.Color;
-import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -21,6 +29,7 @@ import android.widget.TextView;
 public class MapeadorService extends AccessibilityService {
     // nome, código da tecla, posição do centro na tela deitada (fração de 2400x1080)
     private static final Object[][] TECLAS = {
+        {"WASD", 0, 574, 150},
         {"TAB", KeyEvent.KEYCODE_TAB, 61, 250},
         {"E", KeyEvent.KEYCODE_E, 246, 314},
         {"X", KeyEvent.KEYCODE_X, 69, 429},
@@ -45,6 +54,35 @@ public class MapeadorService extends AccessibilityService {
     private TextView modo;
     private boolean jogando = false;
     private int largura, altura;
+    private static final int ID_JOYSTICK = 0;
+    private static final int RAIO = 120;
+    private IInjetor injetor;
+    private final HashSet<Integer> apertadas = new HashSet<>();
+    private boolean joystickAtivo = false;
+
+    private final ServiceConnection conexao = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName nome, IBinder binder) {
+            injetor = IInjetor.Stub.asInterface(binder);
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName nome) {
+            injetor = null;
+        }
+    };
+
+    private void conectarShizuku() {
+        if (!Shizuku.pingBinder()
+                || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        Shizuku.bindUserService(new Shizuku.UserServiceArgs(
+                new ComponentName(getPackageName(), Injetor.class.getName()))
+                .daemon(false)
+                .processNameSuffix("injetor")
+                .version(3), conexao);
+    }
 
     @Override
     protected void onServiceConnected() {
@@ -53,6 +91,8 @@ public class MapeadorService extends AccessibilityService {
         janelas.getDefaultDisplay().getRealMetrics(tela);
         largura = Math.max(tela.widthPixels, tela.heightPixels);
         altura = Math.min(tela.widthPixels, tela.heightPixels);
+
+        conectarShizuku();
 
         for (Object[] t : TECLAS) {
             criarTecla((String) t[0], (Integer) t[1],
@@ -99,7 +139,14 @@ public class MapeadorService extends AccessibilityService {
     }
 
     private void alternarModo() {
+        if (!jogando && injetor == null) {
+            conectarShizuku();
+            Toast.makeText(this, "Conectando ao Shizuku. Confira se ele está em execução "
+                    + "e permitido no app, e toque de novo.", Toast.LENGTH_LONG).show();
+            return;
+        }
         jogando = !jogando;
+        if (!jogando) soltarTudo();
         modo.setText(jogando ? "JOGAR" : "MOVER");
         for (int i = 0; i < botoes.size(); i++) {
             TextView botao = botoes.valueAt(i);
@@ -149,20 +196,71 @@ public class MapeadorService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent evento) {
-        TextView tecla = botoes.get(evento.getKeyCode());
-        if (!jogando || tecla == null) {
+        int codigo = evento.getKeyCode();
+        boolean direcao = codigo == KeyEvent.KEYCODE_W || codigo == KeyEvent.KEYCODE_A
+                || codigo == KeyEvent.KEYCODE_S || codigo == KeyEvent.KEYCODE_D;
+        TextView tecla = botoes.get(codigo);
+        if (!jogando || injetor == null || (!direcao && tecla == null)) {
             return false;
         }
-        if (evento.getAction() == KeyEvent.ACTION_DOWN && evento.getRepeatCount() == 0) {
-            int[] canto = new int[2];
-            tecla.getLocationOnScreen(canto);
-            Path caminho = new Path();
-            caminho.moveTo(canto[0] + tecla.getWidth() / 2f, canto[1] + tecla.getHeight() / 2f);
-            dispatchGesture(new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(caminho, 0, 50))
-                    .build(), null, null);
+        boolean apertou = evento.getAction() == KeyEvent.ACTION_DOWN;
+        if (apertou && evento.getRepeatCount() > 0) return true;
+        try {
+            if (direcao) {
+                if (apertou) apertadas.add(codigo);
+                else apertadas.remove(codigo);
+                atualizarJoystick();
+            } else {
+                // Cada tecla é um dedo diferente, que fica na tela enquanto ela estiver apertada
+                int id = botoes.indexOfKey(codigo) + 1;
+                if (apertou) {
+                    float[] c = centro(tecla);
+                    injetor.baixar(id, c[0], c[1]);
+                } else {
+                    injetor.soltar(id);
+                }
+            }
+        } catch (RemoteException e) {
+            injetor = null;
         }
         return true;
+    }
+
+    private void atualizarJoystick() throws RemoteException {
+        float dx = (apertadas.contains(KeyEvent.KEYCODE_D) ? 1 : 0)
+                - (apertadas.contains(KeyEvent.KEYCODE_A) ? 1 : 0);
+        float dy = (apertadas.contains(KeyEvent.KEYCODE_S) ? 1 : 0)
+                - (apertadas.contains(KeyEvent.KEYCODE_W) ? 1 : 0);
+        if (dx == 0 && dy == 0) {
+            injetor.soltar(ID_JOYSTICK);
+            joystickAtivo = false;
+            return;
+        }
+        float[] c = centro(botoes.get(0));
+        if (!joystickAtivo) {
+            injetor.baixar(ID_JOYSTICK, c[0], c[1]);
+            joystickAtivo = true;
+        }
+        float tamanho = (float) Math.hypot(dx, dy);
+        injetor.mover(ID_JOYSTICK,
+                Math.max(1, c[0] + dx / tamanho * RAIO),
+                Math.max(1, c[1] + dy / tamanho * RAIO));
+    }
+
+    private float[] centro(View botao) {
+        int[] canto = new int[2];
+        botao.getLocationOnScreen(canto);
+        return new float[]{canto[0] + botao.getWidth() / 2f, canto[1] + botao.getHeight() / 2f};
+    }
+
+    private void soltarTudo() {
+        apertadas.clear();
+        joystickAtivo = false;
+        try {
+            if (injetor != null) injetor.soltarTudo();
+        } catch (RemoteException e) {
+            injetor = null;
+        }
     }
 
     @Override
@@ -175,6 +273,7 @@ public class MapeadorService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        soltarTudo();
         for (int i = 0; i < botoes.size(); i++) janelas.removeView(botoes.valueAt(i));
         if (modo != null) janelas.removeView(modo);
         super.onDestroy();
