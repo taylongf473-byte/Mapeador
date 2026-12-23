@@ -31,8 +31,130 @@ public class Injetor extends IInjetor.Stub {
         }
     }
 
+    // config: largura, altura, camX, camY, tiroX, tiroY, miraX, miraY,
+    //         item1X, item1Y, item2X, item2Y, item3X, item3Y, sensH, sensV
+    private static final int DEDO_ITEM = 27, DEDO_CAMERA = 28, DEDO_TIRO = 29, DEDO_MIRA = 30;
+    private static boolean carregado = false;
+    private volatile boolean mouseLigado = false;
+    private Thread leitor;
+
+    private static native int pegarMouse();
+    private static native int lerMouse(int fd, int[] saida);
+    private static native void largarMouse(int fd);
+
+    @Override
+    public boolean ligarMouse(String biblioteca, float[] config) {
+        desligarMouse();
+        int fd;
+        try {
+            if (!carregado) {
+                System.load(biblioteca);
+                carregado = true;
+            }
+            fd = pegarMouse();
+        } catch (Throwable e) {
+            android.util.Log.e("Mapeador", "falha no mouse", e);
+            return false;
+        }
+        if (fd < 0) return false;
+        mouseLigado = true;
+        leitor = new Thread(() -> lerSempre(fd, config));
+        leitor.start();
+        return true;
+    }
+
+    @Override
+    public void desligarMouse() {
+        mouseLigado = false;
+        if (leitor != null) {
+            try {
+                leitor.join(1000);
+            } catch (InterruptedException ignored) {
+            }
+            leitor = null;
+        }
+    }
+
+    private void lerSempre(int fd, float[] c) {
+        int[] ev = new int[3];
+        int dx = 0, dy = 0;
+        boolean atirando = false;
+        float camX = c[2], camY = c[3], tiroX = c[4], tiroY = c[5];
+        long ultimo = 0;
+        try {
+            while (mouseLigado) {
+                int r = lerMouse(fd, ev);
+                if (r < 0) break;
+                if (r == 0) {
+                    // Mouse parado: levanta o dedo da câmera
+                    if (SystemClock.uptimeMillis() - ultimo > 150) soltar(DEDO_CAMERA);
+                    continue;
+                }
+                int tipo = ev[0], codigo = ev[1], valor = ev[2];
+                if (tipo == 2 && codigo == 0) {
+                    dx += valor;
+                } else if (tipo == 2 && codigo == 1) {
+                    dy += valor;
+                } else if (tipo == 2 && codigo == 8 && valor < 0) {
+                    for (int i = 8; i <= 12; i += 2) {
+                        baixar(DEDO_ITEM, c[i], c[i + 1]);
+                        SystemClock.sleep(25);
+                        soltar(DEDO_ITEM);
+                        SystemClock.sleep(15);
+                    }
+                } else if (tipo == 1 && codigo == 0x110) {
+                    atirando = valor != 0;
+                    if (atirando) {
+                        soltar(DEDO_CAMERA);
+                        tiroX = c[4];
+                        tiroY = c[5];
+                        baixar(DEDO_TIRO, tiroX, tiroY);
+                    } else {
+                        soltar(DEDO_TIRO);
+                    }
+                } else if (tipo == 1 && codigo == 0x111) {
+                    if (valor != 0) baixar(DEDO_MIRA, c[6], c[7]);
+                    else soltar(DEDO_MIRA);
+                } else if (tipo == 0 && (dx != 0 || dy != 0)) {
+                    float mx = dx * c[14] / 100f, my = dy * c[15] / 100f;
+                    dx = 0;
+                    dy = 0;
+                    ultimo = SystemClock.uptimeMillis();
+                    if (atirando) {
+                        // Atirando, o próprio dedo do tiro arrasta a mira (puxada)
+                        tiroX = Math.max(1, Math.min(c[0] - 1, tiroX + mx));
+                        tiroY = Math.max(1, Math.min(c[1] - 1, tiroY + my));
+                        mover(DEDO_TIRO, tiroX, tiroY);
+                    } else {
+                        boolean saiu = camX + mx < c[0] * 0.45f || camX + mx > c[0] * 0.95f
+                                || camY + my < c[1] * 0.1f || camY + my > c[1] * 0.9f;
+                        if (saiu) soltar(DEDO_CAMERA);
+                        if (saiu || !temDedo(DEDO_CAMERA)) {
+                            camX = c[2];
+                            camY = c[3];
+                            baixar(DEDO_CAMERA, camX, camY);
+                        }
+                        camX += mx;
+                        camY += my;
+                        mover(DEDO_CAMERA, camX, camY);
+                    }
+                }
+            }
+        } finally {
+            soltar(DEDO_CAMERA);
+            soltar(DEDO_TIRO);
+            soltar(DEDO_MIRA);
+            largarMouse(fd);
+        }
+    }
+
+    private synchronized boolean temDedo(int id) {
+        return dedos.containsKey(id);
+    }
+
     @Override
     public void destroy() {
+        desligarMouse();
         System.exit(0);
     }
 

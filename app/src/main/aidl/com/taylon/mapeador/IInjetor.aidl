@@ -6,4 +6,6 @@ interface IInjetor {
     oneway void mover(int id, float x, float y) = 2;
     oneway void soltar(int id) = 3;
     oneway void soltarTudo() = 4;
+    boolean ligarMouse(String biblioteca, in float[] config) = 5;
+    void desligarMouse() = 6;
 }

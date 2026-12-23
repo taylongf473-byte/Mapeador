@@ -30,6 +30,13 @@ public class MapeadorService extends AccessibilityService {
     // nome, código da tecla, posição do centro na tela deitada (fração de 2400x1080)
     private static final Object[][] TECLAS = {
         {"WASD", 0, 574, 150},
+        // Botões do mouse (códigos negativos, não são teclas)
+        {"CAM", -1, 1560, 430},
+        {"Tiro", -2, 2001, 877},
+        {"Mira", -3, 2272, 442},
+        {"Item1", -4, 2047, 300},
+        {"Item2", -5, 2161, 300},
+        {"Item3", -6, 2304, 297},
         {"TAB", KeyEvent.KEYCODE_TAB, 61, 250},
         {"E", KeyEvent.KEYCODE_E, 246, 314},
         {"X", KeyEvent.KEYCODE_X, 69, 429},
@@ -59,6 +66,33 @@ public class MapeadorService extends AccessibilityService {
     private IInjetor injetor;
     private final HashSet<Integer> apertadas = new HashSet<>();
     private boolean joystickAtivo = false;
+    private boolean mousePreso = false;
+
+    private void alternarMouse() throws RemoteException {
+        if (mousePreso) {
+            injetor.desligarMouse();
+            mousePreso = false;
+        } else {
+            SharedPreferences salvo = getSharedPreferences("mapa", MODE_PRIVATE);
+            float[] config = new float[16];
+            config[0] = largura;
+            config[1] = altura;
+            // CAM, Tiro, Mira, Item1, Item2 e Item3, nesta ordem
+            for (int i = 0; i < 6; i++) {
+                float[] c = centro(botoes.get(-1 - i));
+                config[2 + i * 2] = c[0];
+                config[3 + i * 2] = c[1];
+            }
+            config[14] = salvo.getInt("sensH", 95);
+            config[15] = salvo.getInt("sensV", 145);
+            mousePreso = injetor.ligarMouse(
+                    getApplicationInfo().nativeLibraryDir + "/libmouse.so", config);
+            if (!mousePreso) {
+                Toast.makeText(this, "Não consegui pegar o mouse.", Toast.LENGTH_LONG).show();
+            }
+        }
+        modo.setText(mousePreso ? "MOUSE" : "JOGAR");
+    }
 
     private final ServiceConnection conexao = new ServiceConnection() {
         @Override
@@ -81,7 +115,7 @@ public class MapeadorService extends AccessibilityService {
                 new ComponentName(getPackageName(), Injetor.class.getName()))
                 .daemon(false)
                 .processNameSuffix("injetor")
-                .version(3), conexao);
+                .version(4), conexao);
     }
 
     @Override
@@ -200,6 +234,16 @@ public class MapeadorService extends AccessibilityService {
         boolean direcao = codigo == KeyEvent.KEYCODE_W || codigo == KeyEvent.KEYCODE_A
                 || codigo == KeyEvent.KEYCODE_S || codigo == KeyEvent.KEYCODE_D;
         TextView tecla = botoes.get(codigo);
+        if (jogando && injetor != null && codigo == KeyEvent.KEYCODE_F) {
+            if (evento.getAction() == KeyEvent.ACTION_DOWN && evento.getRepeatCount() == 0) {
+                try {
+                    alternarMouse();
+                } catch (RemoteException e) {
+                    injetor = null;
+                }
+            }
+            return true;
+        }
         if (!jogando || injetor == null || (!direcao && tecla == null)) {
             return false;
         }
@@ -256,8 +300,12 @@ public class MapeadorService extends AccessibilityService {
     private void soltarTudo() {
         apertadas.clear();
         joystickAtivo = false;
+        mousePreso = false;
         try {
-            if (injetor != null) injetor.soltarTudo();
+            if (injetor != null) {
+                injetor.desligarMouse();
+                injetor.soltarTudo();
+            }
         } catch (RemoteException e) {
             injetor = null;
         }
