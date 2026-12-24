@@ -80,7 +80,7 @@ public class MapeadorService extends AccessibilityService {
             mousePreso = false;
         } else {
             SharedPreferences salvo = getSharedPreferences("mapa", MODE_PRIVATE);
-            float[] config = new float[20];
+            float[] config = new float[21];
             config[0] = largura;
             config[1] = altura;
             // CAM, Tiro, Mira, Item1, Item2 e Item3, nesta ordem
@@ -95,6 +95,7 @@ public class MapeadorService extends AccessibilityService {
             config[17] = salvo.getInt("tiroV", 100);
             config[18] = salvo.getInt("hz", 120);
             config[19] = salvo.getInt("suavizar", 0);
+            config[20] = salvo.getInt("arrastarTiro", 0);
             mousePreso = injetor.ligarMouse(
                     getApplicationInfo().nativeLibraryDir + "/libmouse.so", config);
             if (!mousePreso) {
@@ -125,7 +126,7 @@ public class MapeadorService extends AccessibilityService {
                 new ComponentName(getPackageName(), Injetor.class.getName()))
                 .daemon(false)
                 .processNameSuffix("injetor")
-                .version(6), conexao);
+                .version(7), conexao);
     }
 
     @Override
@@ -186,6 +187,16 @@ public class MapeadorService extends AccessibilityService {
         ajuste(lista, "Suavizar tremor %", "suavizar", 0, 0, 80, 10);
         ajuste(lista, "Hz do mouse", "hz", 120, 60, 240, 30);
 
+        SharedPreferences salvo = getSharedPreferences("mapa", MODE_PRIVATE);
+        TextView puxada = criarBotao(nomePuxada(salvo.getInt("arrastarTiro", 0)),
+                GradientDrawable.RECTANGLE);
+        puxada.setOnClickListener(v -> {
+            int novoModo = 1 - salvo.getInt("arrastarTiro", 0);
+            salvo.edit().putInt("arrastarTiro", novoModo).apply();
+            puxada.setText(nomePuxada(novoModo));
+        });
+        lista.addView(puxada, new LinearLayout.LayoutParams(570, 85));
+
         TextView titulo = new TextView(this);
         titulo.setTextColor(Color.WHITE);
         titulo.setText("Resolução (feche e abra o jogo depois)");
@@ -203,6 +214,10 @@ public class MapeadorService extends AccessibilityService {
         rolagem.addView(lista);
         painel = rolagem;
         janelas.addView(painel, criarPosicao(620, altura - 100, largura / 2 - 310, 90));
+    }
+
+    private String nomePuxada(int modoTiro) {
+        return modoTiro == 1 ? "Puxada: pelo botão de tiro" : "Puxada: pela câmera";
     }
 
     private void ajuste(LinearLayout lista, String nome, String chave, int padrao,

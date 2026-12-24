@@ -33,7 +33,7 @@ public class Injetor extends IInjetor.Stub {
 
     // config: largura, altura, camX, camY, tiroX, tiroY, miraX, miraY,
     //         item1X, item1Y, item2X, item2Y, item3X, item3Y, sensH, sensV,
-    //         tiroH%, tiroV%, Hz, suavizar%
+    //         tiroH%, tiroV%, Hz, suavizar%, arrastarTiro
     private static final int DEDO_ITEM = 27, DEDO_CAMERA = 28, DEDO_TIRO = 29, DEDO_MIRA = 30;
     private static boolean carregado = false;
     private volatile boolean mouseLigado = false;
@@ -117,7 +117,7 @@ public class Injetor extends IInjetor.Stub {
                 } else if (tipo == 1 && codigo == 0x110) {
                     atirando = valor != 0;
                     if (atirando) {
-                        soltar(DEDO_CAMERA);
+                        if (c[20] == 1) soltar(DEDO_CAMERA);
                         tiroX = c[4];
                         tiroY = c[5];
                         baixar(DEDO_TIRO, tiroX, tiroY);
@@ -137,8 +137,8 @@ public class Injetor extends IInjetor.Stub {
                     dx = 0;
                     dy = 0;
                     ultimo = SystemClock.uptimeMillis();
-                    if (atirando) {
-                        // Atirando, o próprio dedo do tiro arrasta a mira (puxada)
+                    if (atirando && c[20] == 1) {
+                        // Modo antigo: o próprio dedo do tiro arrasta a mira (puxada)
                         tiroX = Math.max(1, Math.min(c[0] - 1, tiroX + mx));
                         tiroY = Math.max(1, Math.min(c[1] - 1, tiroY + my));
                         mover(DEDO_TIRO, tiroX, tiroY);
