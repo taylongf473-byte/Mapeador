@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
 
         TextView texto = new TextView(this);
         texto.setTextSize(18);
-        texto.setText("Mapeador 0.4 - Free Fire\n\n"
+        texto.setText("Mapeador 0.5 - Free Fire\n\n"
                 + "Antes: inicie o Shizuku e toque em Permitir Shizuku.\n\n"
                 + "1. Toque no botão abaixo e ative o Mapeador.\n"
                 + "2. Abra o Free Fire e ajuste os botões, se precisar.\n"

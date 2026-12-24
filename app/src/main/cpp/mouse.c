@@ -32,11 +32,11 @@ Java_com_taylon_mapeador_Injetor_pegarMouse(JNIEnv *env, jclass c) {
 
 /* Lê um evento. 1 = leu, 0 = nada ainda, -1 = mouse desconectado. */
 JNIEXPORT jint JNICALL
-Java_com_taylon_mapeador_Injetor_lerMouse(JNIEnv *env, jclass c, jint fd, jintArray saida) {
+Java_com_taylon_mapeador_Injetor_lerMouse(JNIEnv *env, jclass c, jint fd, jintArray saida, jint espera) {
     struct input_event ev;
     if (read(fd, &ev, sizeof(ev)) != sizeof(ev)) {
         struct pollfd p = {fd, POLLIN, 0};
-        if (poll(&p, 1, 100) > 0 && (p.revents & (POLLERR | POLLHUP))) return -1;
+        if (poll(&p, 1, espera) > 0 && (p.revents & (POLLERR | POLLHUP))) return -1;
         if (read(fd, &ev, sizeof(ev)) != sizeof(ev)) return 0;
     }
     jint dados[3] = {ev.type, ev.code, ev.value};

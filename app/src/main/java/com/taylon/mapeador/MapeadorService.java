@@ -60,6 +60,7 @@ public class MapeadorService extends AccessibilityService {
     private final SparseArray<TextView> botoes = new SparseArray<>();
     private TextView modo;
     private boolean jogando = false;
+    private final SparseArray<float[]> centros = new SparseArray<>();
     private int largura, altura;
     private static final int ID_JOYSTICK = 0;
     private static final int RAIO = 120;
@@ -79,7 +80,7 @@ public class MapeadorService extends AccessibilityService {
             config[1] = altura;
             // CAM, Tiro, Mira, Item1, Item2 e Item3, nesta ordem
             for (int i = 0; i < 6; i++) {
-                float[] c = centro(botoes.get(-1 - i));
+                float[] c = centros.get(-1 - i);
                 config[2 + i * 2] = c[0];
                 config[3 + i * 2] = c[1];
             }
@@ -115,7 +116,7 @@ public class MapeadorService extends AccessibilityService {
                 new ComponentName(getPackageName(), Injetor.class.getName()))
                 .daemon(false)
                 .processNameSuffix("injetor")
-                .version(4), conexao);
+                .version(5), conexao);
     }
 
     @Override
@@ -182,17 +183,12 @@ public class MapeadorService extends AccessibilityService {
         jogando = !jogando;
         if (!jogando) soltarTudo();
         modo.setText(jogando ? "JOGAR" : "MOVER");
+        modo.setAlpha(jogando ? 0.4f : 1f);
+        centros.clear();
         for (int i = 0; i < botoes.size(); i++) {
             TextView botao = botoes.valueAt(i);
-            WindowManager.LayoutParams pos = (WindowManager.LayoutParams) botao.getLayoutParams();
-            // No modo JOGAR o toque precisa atravessar o botão e chegar no jogo
-            if (jogando) {
-                pos.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            } else {
-                pos.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            }
-            pos.alpha = jogando ? 0.3f : 1f;
-            janelas.updateViewLayout(botao, pos);
+            if (jogando) centros.put(botoes.keyAt(i), centro(botao));
+            botao.setVisibility(jogando ? View.GONE : View.VISIBLE);
         }
     }
 
@@ -258,7 +254,7 @@ public class MapeadorService extends AccessibilityService {
                 // Cada tecla é um dedo diferente, que fica na tela enquanto ela estiver apertada
                 int id = botoes.indexOfKey(codigo) + 1;
                 if (apertou) {
-                    float[] c = centro(tecla);
+                    float[] c = centros.get(codigo);
                     injetor.baixar(id, c[0], c[1]);
                 } else {
                     injetor.soltar(id);
@@ -280,7 +276,7 @@ public class MapeadorService extends AccessibilityService {
             joystickAtivo = false;
             return;
         }
-        float[] c = centro(botoes.get(0));
+        float[] c = centros.get(0);
         if (!joystickAtivo) {
             injetor.baixar(ID_JOYSTICK, c[0], c[1]);
             joystickAtivo = true;

@@ -39,7 +39,7 @@ public class Injetor extends IInjetor.Stub {
     private Thread leitor;
 
     private static native int pegarMouse();
-    private static native int lerMouse(int fd, int[] saida);
+    private static native int lerMouse(int fd, int[] saida, int espera);
     private static native void largarMouse(int fd);
 
     @Override
@@ -81,14 +81,22 @@ public class Injetor extends IInjetor.Stub {
         boolean atirando = false;
         float camX = c[2], camY = c[3], tiroX = c[4], tiroY = c[5];
         long ultimo = 0;
+        long enviado = 0;
+        // Junta os movimentos e manda no máximo um a cada 8 ms, para não entupir o jogo
+        final int intervalo = 8;
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         try {
             while (mouseLigado) {
-                int r = lerMouse(fd, ev);
+                boolean pendente = dx != 0 || dy != 0;
+                int r = lerMouse(fd, ev, pendente ? 2 : 100);
                 if (r < 0) break;
+                long agora = SystemClock.uptimeMillis();
+                // Mouse parado por um tempo: levanta o dedo da câmera
+                if (r == 0 && !pendente && agora - ultimo > 600) soltar(DEDO_CAMERA);
+                if (r == 0 && (!pendente || agora - enviado < intervalo)) continue;
                 if (r == 0) {
-                    // Mouse parado: levanta o dedo da câmera
-                    if (SystemClock.uptimeMillis() - ultimo > 150) soltar(DEDO_CAMERA);
-                    continue;
+                    ev[0] = 0;
+                    ev[1] = 0;
                 }
                 int tipo = ev[0], codigo = ev[1], valor = ev[2];
                 if (tipo == 2 && codigo == 0) {
@@ -115,7 +123,8 @@ public class Injetor extends IInjetor.Stub {
                 } else if (tipo == 1 && codigo == 0x111) {
                     if (valor != 0) baixar(DEDO_MIRA, c[6], c[7]);
                     else soltar(DEDO_MIRA);
-                } else if (tipo == 0 && (dx != 0 || dy != 0)) {
+                } else if (tipo == 0 && (dx != 0 || dy != 0) && agora - enviado >= intervalo) {
+                    enviado = agora;
                     float mx = dx * c[14] / 100f, my = dy * c[15] / 100f;
                     dx = 0;
                     dy = 0;
