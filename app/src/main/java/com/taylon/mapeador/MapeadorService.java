@@ -25,6 +25,9 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.TextView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.view.Display;
 
 public class MapeadorService extends AccessibilityService {
     // nome, código da tecla, posição do centro na tela deitada (fração de 2400x1080)
@@ -59,6 +62,8 @@ public class MapeadorService extends AccessibilityService {
     private WindowManager janelas;
     private final SparseArray<TextView> botoes = new SparseArray<>();
     private TextView modo;
+    private TextView engrenagem;
+    private View painel;
     private boolean jogando = false;
     private final SparseArray<float[]> centros = new SparseArray<>();
     private int largura, altura;
@@ -75,7 +80,7 @@ public class MapeadorService extends AccessibilityService {
             mousePreso = false;
         } else {
             SharedPreferences salvo = getSharedPreferences("mapa", MODE_PRIVATE);
-            float[] config = new float[16];
+            float[] config = new float[20];
             config[0] = largura;
             config[1] = altura;
             // CAM, Tiro, Mira, Item1, Item2 e Item3, nesta ordem
@@ -86,6 +91,10 @@ public class MapeadorService extends AccessibilityService {
             }
             config[14] = salvo.getInt("sensH", 95);
             config[15] = salvo.getInt("sensV", 145);
+            config[16] = salvo.getInt("tiroH", 100);
+            config[17] = salvo.getInt("tiroV", 100);
+            config[18] = salvo.getInt("hz", 120);
+            config[19] = salvo.getInt("suavizar", 0);
             mousePreso = injetor.ligarMouse(
                     getApplicationInfo().nativeLibraryDir + "/libmouse.so", config);
             if (!mousePreso) {
@@ -116,18 +125,21 @@ public class MapeadorService extends AccessibilityService {
                 new ComponentName(getPackageName(), Injetor.class.getName()))
                 .daemon(false)
                 .processNameSuffix("injetor")
-                .version(5), conexao);
+                .version(6), conexao);
     }
 
     @Override
     protected void onServiceConnected() {
         janelas = (WindowManager) getSystemService(WINDOW_SERVICE);
+        conectarShizuku();
+        montarTela();
+    }
+
+    private void montarTela() {
         DisplayMetrics tela = new DisplayMetrics();
         janelas.getDefaultDisplay().getRealMetrics(tela);
         largura = Math.max(tela.widthPixels, tela.heightPixels);
         altura = Math.min(tela.widthPixels, tela.heightPixels);
-
-        conectarShizuku();
 
         for (Object[] t : TECLAS) {
             criarTecla((String) t[0], (Integer) t[1],
@@ -137,6 +149,107 @@ public class MapeadorService extends AccessibilityService {
         modo = criarBotao("MOVER", GradientDrawable.RECTANGLE);
         modo.setOnClickListener(v -> alternarModo());
         janelas.addView(modo, criarPosicao(180, 80, largura * 2 / 5, 0));
+
+        engrenagem = criarBotao("AJUSTES", GradientDrawable.RECTANGLE);
+        engrenagem.setOnClickListener(v -> alternarPainel());
+        janelas.addView(engrenagem, criarPosicao(180, 80, largura * 2 / 5 + 200, 0));
+    }
+
+    private void desmontarTela() {
+        fecharPainel();
+        for (int i = 0; i < botoes.size(); i++) janelas.removeView(botoes.valueAt(i));
+        botoes.clear();
+        if (modo != null) janelas.removeView(modo);
+        if (engrenagem != null) janelas.removeView(engrenagem);
+        modo = null;
+        engrenagem = null;
+    }
+
+    private void fecharPainel() {
+        if (painel != null) janelas.removeView(painel);
+        painel = null;
+    }
+
+    private void alternarPainel() {
+        if (painel != null) {
+            fecharPainel();
+            return;
+        }
+        LinearLayout lista = new LinearLayout(this);
+        lista.setOrientation(LinearLayout.VERTICAL);
+        lista.setBackgroundColor(0xEE111111);
+        lista.setPadding(20, 20, 20, 20);
+        ajuste(lista, "Sensi horizontal", "sensH", 95, 10, 500, 5);
+        ajuste(lista, "Sensi vertical", "sensV", 145, 10, 500, 5);
+        ajuste(lista, "Atirando: lado %", "tiroH", 100, 0, 200, 10);
+        ajuste(lista, "Atirando: cima %", "tiroV", 100, 0, 300, 10);
+        ajuste(lista, "Suavizar tremor %", "suavizar", 0, 0, 80, 10);
+        ajuste(lista, "Hz do mouse", "hz", 120, 60, 240, 30);
+
+        TextView titulo = new TextView(this);
+        titulo.setTextColor(Color.WHITE);
+        titulo.setText("Resolução (feche e abra o jogo depois)");
+        lista.addView(titulo);
+        LinearLayout linha = new LinearLayout(this);
+        for (int porcento : new int[]{100, 85, 75}) {
+            TextView b = criarBotao(porcento == 100 ? "Normal" : porcento + "%",
+                    GradientDrawable.RECTANGLE);
+            b.setOnClickListener(v -> mudarResolucao(porcento));
+            linha.addView(b, new LinearLayout.LayoutParams(190, 90));
+        }
+        lista.addView(linha);
+
+        ScrollView rolagem = new ScrollView(this);
+        rolagem.addView(lista);
+        painel = rolagem;
+        janelas.addView(painel, criarPosicao(620, altura - 100, largura / 2 - 310, 90));
+    }
+
+    private void ajuste(LinearLayout lista, String nome, String chave, int padrao,
+                        int minimo, int maximo, int passo) {
+        SharedPreferences salvo = getSharedPreferences("mapa", MODE_PRIVATE);
+        LinearLayout linha = new LinearLayout(this);
+        linha.setGravity(Gravity.CENTER_VERTICAL);
+        TextView rotulo = new TextView(this);
+        rotulo.setTextColor(Color.WHITE);
+        rotulo.setText(nome + ": " + salvo.getInt(chave, padrao));
+        linha.addView(rotulo, new LinearLayout.LayoutParams(360, 85));
+        for (int sinal : new int[]{-1, 1}) {
+            TextView b = criarBotao(sinal < 0 ? "-" : "+", GradientDrawable.RECTANGLE);
+            b.setOnClickListener(v -> {
+                int valor = salvo.getInt(chave, padrao) + sinal * passo;
+                valor = Math.max(minimo, Math.min(maximo, valor));
+                salvo.edit().putInt(chave, valor).apply();
+                rotulo.setText(nome + ": " + valor);
+            });
+            linha.addView(b, new LinearLayout.LayoutParams(105, 75));
+        }
+        lista.addView(linha);
+    }
+
+    private void mudarResolucao(int porcento) {
+        if (injetor == null) {
+            Toast.makeText(this, "Shizuku não conectado.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Display.Mode tela = janelas.getDefaultDisplay().getMode();
+        try {
+            if (porcento == 100) {
+                injetor.resolucao(0, 0, 0);
+            } else {
+                // Mesma proporção da tela, para os botões continuarem no lugar
+                injetor.resolucao(tela.getPhysicalWidth() * porcento / 100,
+                        tela.getPhysicalHeight() * porcento / 100,
+                        DisplayMetrics.DENSITY_DEVICE_STABLE * porcento / 100);
+            }
+        } catch (RemoteException e) {
+            injetor = null;
+        }
+        fecharPainel();
+        new android.os.Handler(getMainLooper()).postDelayed(() -> {
+            desmontarTela();
+            montarTela();
+        }, 1500);
     }
 
     private void criarTecla(String nome, int codigo, float fx, float fy) {
@@ -184,6 +297,8 @@ public class MapeadorService extends AccessibilityService {
         if (!jogando) soltarTudo();
         modo.setText(jogando ? "JOGAR" : "MOVER");
         modo.setAlpha(jogando ? 0.4f : 1f);
+        fecharPainel();
+        engrenagem.setVisibility(jogando ? View.GONE : View.VISIBLE);
         centros.clear();
         for (int i = 0; i < botoes.size(); i++) {
             TextView botao = botoes.valueAt(i);
@@ -318,8 +433,7 @@ public class MapeadorService extends AccessibilityService {
     @Override
     public void onDestroy() {
         soltarTudo();
-        for (int i = 0; i < botoes.size(); i++) janelas.removeView(botoes.valueAt(i));
-        if (modo != null) janelas.removeView(modo);
+        desmontarTela();
         super.onDestroy();
     }
 }

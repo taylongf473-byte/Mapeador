@@ -32,7 +32,8 @@ public class Injetor extends IInjetor.Stub {
     }
 
     // config: largura, altura, camX, camY, tiroX, tiroY, miraX, miraY,
-    //         item1X, item1Y, item2X, item2Y, item3X, item3Y, sensH, sensV
+    //         item1X, item1Y, item2X, item2Y, item3X, item3Y, sensH, sensV,
+    //         tiroH%, tiroV%, Hz, suavizar%
     private static final int DEDO_ITEM = 27, DEDO_CAMERA = 28, DEDO_TIRO = 29, DEDO_MIRA = 30;
     private static boolean carregado = false;
     private volatile boolean mouseLigado = false;
@@ -83,11 +84,14 @@ public class Injetor extends IInjetor.Stub {
         long ultimo = 0;
         long enviado = 0;
         // Junta os movimentos e manda no máximo um a cada 8 ms, para não entupir o jogo
-        final int intervalo = 8;
+        final int intervalo = Math.max(4, Math.round(1000f / c[18]));
+        final float suavizar = c[19] / 100f;
+        float restoX = 0, restoY = 0;
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         try {
             while (mouseLigado) {
-                boolean pendente = dx != 0 || dy != 0;
+                boolean pendente = dx != 0 || dy != 0
+                        || Math.abs(restoX) >= 0.5f || Math.abs(restoY) >= 0.5f;
                 int r = lerMouse(fd, ev, pendente ? 2 : 100);
                 if (r < 0) break;
                 long agora = SystemClock.uptimeMillis();
@@ -123,9 +127,13 @@ public class Injetor extends IInjetor.Stub {
                 } else if (tipo == 1 && codigo == 0x111) {
                     if (valor != 0) baixar(DEDO_MIRA, c[6], c[7]);
                     else soltar(DEDO_MIRA);
-                } else if (tipo == 0 && (dx != 0 || dy != 0) && agora - enviado >= intervalo) {
+                } else if (tipo == 0 && (pendente || dx != 0 || dy != 0) && agora - enviado >= intervalo) {
                     enviado = agora;
-                    float mx = dx * c[14] / 100f, my = dy * c[15] / 100f;
+                    float totalX = restoX + dx * c[14] / 100f * (atirando ? c[16] / 100f : 1);
+                    float totalY = restoY + dy * c[15] / 100f * (atirando ? c[17] / 100f : 1);
+                    float mx = totalX * (1 - suavizar), my = totalY * (1 - suavizar);
+                    restoX = totalX - mx;
+                    restoY = totalY - my;
                     dx = 0;
                     dy = 0;
                     ultimo = SystemClock.uptimeMillis();
@@ -159,6 +167,25 @@ public class Injetor extends IInjetor.Stub {
 
     private synchronized boolean temDedo(int id) {
         return dedos.containsKey(id);
+    }
+
+    @Override
+    public void resolucao(int largura, int altura, int densidade) {
+        if (largura <= 0) {
+            comando("wm", "size", "reset");
+            comando("wm", "density", "reset");
+        } else {
+            comando("wm", "size", largura + "x" + altura);
+            comando("wm", "density", String.valueOf(densidade));
+        }
+    }
+
+    private void comando(String... partes) {
+        try {
+            Runtime.getRuntime().exec(partes).waitFor();
+        } catch (Exception e) {
+            android.util.Log.e("Mapeador", "falha no comando", e);
+        }
     }
 
     @Override

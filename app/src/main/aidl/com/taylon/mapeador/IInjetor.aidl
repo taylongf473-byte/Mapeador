@@ -8,4 +8,5 @@ interface IInjetor {
     oneway void soltarTudo() = 4;
     boolean ligarMouse(String biblioteca, in float[] config) = 5;
     void desligarMouse() = 6;
+    void resolucao(int largura, int altura, int densidade) = 7;
 }
